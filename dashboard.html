@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MARL · Pistonball Training</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap');
+
+  :root {
+    --bg:      #0a0c0f;
+    --surface: #111418;
+    --border:  #1e2530;
+    --accent:  #00e5ff;
+    --accent2: #ff6b35;
+    --accent3: #7fff6e;
+    --muted:   #4a5568;
+    --text:    #c9d1d9;
+    --text-hi: #e6edf3;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Subtle grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.025) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 24px; }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 32px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .brand h1 {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: -0.5px;
+  }
+  .brand span {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  .dot.live { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); animation: pulse 2s infinite; }
+  .dot.idle { background: var(--accent2); }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+  /* ── KPI Row ── */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .kpi.c0::after { background: var(--accent); }
+  .kpi.c1::after { background: var(--accent2); }
+  .kpi.c2::after { background: var(--accent3); }
+  .kpi.c3::after { background: #b48ead; }
+  .kpi.c4::after { background: #ebcb8b; }
+  .kpi.c5::after { background: #88c0d0; }
+
+  .kpi-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .kpi-value {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--text-hi);
+    line-height: 1;
+  }
+  .kpi-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* ── Charts grid ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+
+  .charts-right {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+  .panel-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+  }
+  .chart-wrap.tall  { height: 280px; }
+  .chart-wrap.short { height: 120px; }
+
+  /* ── Agent heatmap ── */
+  .agent-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 4px;
+  }
+  .agent-cell {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: var(--border);
+    position: relative;
+    transition: background 0.4s;
+  }
+  .agent-cell:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e2530;
+    color: var(--text-hi);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  /* ── Bottom row ── */
+  .bottom-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 900px) { .bottom-row { grid-template-columns: 1fr; } }
+
+  /* ── Event log ── */
+  .log-box {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text);
+    height: 140px;
+    overflow-y: auto;
+    line-height: 1.8;
+  }
+  .log-box::-webkit-scrollbar { width: 4px; }
+  .log-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-line { padding: 1px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .log-line .ep  { color: var(--accent); }
+  .log-line .pos { color: var(--accent3); }
+  .log-line .neg { color: var(--accent2); }
+  .log-line .dim { color: var(--muted); }
+
+  /* ── Reward distribution ── */
+  #nodata {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <h1>PISTONBALL · MARL</h1>
+      <span>PPO · Parameter Sharing · 20 Agents</span>
+    </div>
+    <div class="status-pill">
+      <div class="dot" id="dot"></div>
+      <span id="status-text">Waiting for data…</span>
+    </div>
+  </header>
+
+  <!-- KPIs -->
+  <div class="kpi-row">
+    <div class="kpi c0">
+      <div class="kpi-label">Episode</div>
+      <div class="kpi-value" id="kpi-ep">—</div>
+      <div class="kpi-sub">of 500</div>
+    </div>
+    <div class="kpi c1">
+      <div class="kpi-label">Mean Reward</div>
+      <div class="kpi-value" id="kpi-reward">—</div>
+      <div class="kpi-sub" id="kpi-reward-sub">current episode</div>
+    </div>
+    <div class="kpi c2">
+      <div class="kpi-label">Best Reward</div>
+      <div class="kpi-value" id="kpi-best">—</div>
+      <div class="kpi-sub" id="kpi-best-sub">all time</div>
+    </div>
+    <div class="kpi c3">
+      <div class="kpi-label">Policy Loss</div>
+      <div class="kpi-value" id="kpi-pl">—</div>
+      <div class="kpi-sub">last update</div>
+    </div>
+    <div class="kpi c4">
+      <div class="kpi-label">Entropy</div>
+      <div class="kpi-value" id="kpi-ent">—</div>
+      <div class="kpi-sub">exploration</div>
+    </div>
+    <div class="kpi c5">
+      <div class="kpi-label">Approx KL</div>
+      <div class="kpi-value" id="kpi-kl">—</div>
+      <div class="kpi-sub">policy shift</div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-grid">
+    <div class="panel">
+      <div class="panel-title">Mean Reward — per episode + smoothed (EMA-20)</div>
+      <div class="chart-wrap tall"><canvas id="reward-chart"></canvas></div>
+    </div>
+    <div class="charts-right">
+      <div class="panel">
+        <div class="panel-title">Policy Loss &amp; Value Loss</div>
+        <div class="chart-wrap short"><canvas id="loss-chart"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Entropy &amp; Approx KL</div>
+        <div class="chart-wrap short"><canvas id="ent-chart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom row -->
+  <div class="bottom-row">
+    <div class="panel">
+      <div class="panel-title">Per-Agent Rewards — latest episode</div>
+      <div class="agent-grid" id="agent-grid"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Event Log</div>
+      <div class="log-box" id="log-box"><div id="nodata">No events yet</div></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Utilities ──────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmt = (v, d=2) => v == null ? '—' : (typeof v === 'number' ? v.toFixed(d) : v);
+const sign = v => v >= 0 ? '+' : '';
+
+function ema(arr, alpha=0.1) {
+  const out = [];
+  let s = arr[0] ?? 0;
+  for (const v of arr) { s = alpha*v + (1-alpha)*s; out.push(s); }
+  return out;
+}
+
+function rewardColor(v, min, max) {
+  const t = max === min ? 0.5 : (v - min) / (max - min);
+  const r = Math.round(255 * (1 - t));
+  const g = Math.round(255 * t);
+  return `rgb(${r},${g},50)`;
+}
+
+// ── Chart factory ──────────────────────────────────────────────────────────────
+Chart.defaults.color = '#4a5568';
+Chart.defaults.font.family = "'IBM Plex Mono', monospace";
+Chart.defaults.font.size = 10;
+
+const GRID = { color: 'rgba(255,255,255,0.04)', drawBorder: false };
+
+function makeLineChart(id, datasets, yOpts={}) {
+  const ctx = $(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: datasets.length > 1, labels: { boxWidth: 10, padding: 12 } } },
+      scales: {
+        x: { grid: GRID, ticks: { maxTicksLimit: 8 } },
+        y: { grid: GRID, ...yOpts },
+      },
+    },
+  });
+}
+
+const rewardChart = makeLineChart('reward-chart', [
+  { label: 'Raw',      data: [], borderColor: 'rgba(0,229,255,0.3)',  borderWidth: 1, pointRadius: 0, tension: 0 },
+  { label: 'EMA-20',   data: [], borderColor: '#00e5ff',              borderWidth: 2, pointRadius: 0, tension: 0.3, fill: { target: 'origin', above: 'rgba(0,229,255,0.04)' } },
+]);
+
+const lossChart = makeLineChart('loss-chart', [
+  { label: 'Policy', data: [], borderColor: '#ff6b35', borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+  { label: 'Value',  data: [], borderColor: '#b48ead', borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+]);
+
+const entChart = makeLineChart('ent-chart', [
+  { label: 'Entropy',    data: [], borderColor: '#7fff6e', borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+  { label: 'Approx KL', data: [], borderColor: '#ebcb8b', borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+]);
+
+// ── Agent heatmap init ─────────────────────────────────────────────────────────
+const agentGrid = $('agent-grid');
+const N_PISTONS = 20;
+for (let i = 0; i < N_PISTONS; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'agent-cell';
+  cell.id = `ac-${i}`;
+  agentGrid.appendChild(cell);
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let allData = [];
+let bestReward = -Infinity;
+let bestEp = null;
+let logLines = [];
+const MAX_LOG = 80;
+const MAX_CHART_POINTS = 300;
+
+function updateKPIs(d) {
+  $('kpi-ep').textContent     = d.episode;
+  $('kpi-reward').textContent = fmt(d.mean_reward);
+  $('kpi-reward').style.color = d.mean_reward >= 0 ? 'var(--accent3)' : 'var(--accent2)';
+
+  if (d.mean_reward > bestReward) {
+    bestReward = d.mean_reward;
+    bestEp = d.episode;
+  }
+  $('kpi-best').textContent    = fmt(bestReward);
+  $('kpi-best-sub').textContent = bestEp ? `episode ${bestEp}` : 'all time';
+
+  $('kpi-pl').textContent  = fmt(d.policy_loss,  4);
+  $('kpi-ent').textContent = fmt(d.entropy,       4);
+  $('kpi-kl').textContent  = fmt(d.approx_kl,     4);
+}
+
+function updateCharts() {
+  const window = allData.slice(-MAX_CHART_POINTS);
+  const labels = window.map(d => d.episode);
+
+  const raw  = window.map(d => d.mean_reward);
+  const smooth = ema(raw, 0.1);
+
+  rewardChart.data.labels = labels;
+  rewardChart.data.datasets[0].data = raw;
+  rewardChart.data.datasets[1].data = smooth;
+  rewardChart.update('none');
+
+  lossChart.data.labels = labels;
+  lossChart.data.datasets[0].data = window.map(d => d.policy_loss ?? null);
+  lossChart.data.datasets[1].data = window.map(d => d.value_loss  ?? null);
+  lossChart.update('none');
+
+  entChart.data.labels = labels;
+  entChart.data.datasets[0].data = window.map(d => d.entropy    ?? null);
+  entChart.data.datasets[1].data = window.map(d => d.approx_kl  ?? null);
+  entChart.update('none');
+}
+
+function updateAgentGrid(d) {
+  if (!d.per_agent) return;
+  const vals = Object.values(d.per_agent).map(Number);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+
+  Object.entries(d.per_agent).forEach(([name, reward], i) => {
+    const cell = $(`ac-${i}`);
+    if (!cell) return;
+    const color = rewardColor(+reward, min, max);
+    cell.style.background = color;
+    cell.setAttribute('data-tip', `${name}: ${(+reward).toFixed(3)}`);
+  });
+}
+
+function addLogLine(d) {
+  const r = d.mean_reward;
+  const cls = r >= 0 ? 'pos' : 'neg';
+  const line = `<div class="log-line">
+    <span class="ep">ep ${String(d.episode).padStart(4,'0')}</span>
+    <span class="dim"> │ </span>
+    <span class="${cls}">${sign(r)}${fmt(r)}</span>
+    <span class="dim"> reward │ </span>
+    <span class="dim">kl ${fmt(d.approx_kl,4)} │ ent ${fmt(d.entropy,4)}</span>
+  </div>`;
+  logLines.unshift(line);
+  if (logLines.length > MAX_LOG) logLines.pop();
+
+  const box = $('log-box');
+  const nodata = $('nodata');
+  if (nodata) nodata.remove();
+  box.innerHTML = logLines.join('');
+}
+
+function ingestRecord(d) {
+  allData.push(d);
+  updateKPIs(d);
+  updateCharts();
+  updateAgentGrid(d);
+  addLogLine(d);
+}
+
+// ── Bootstrap: load historical data then stream ───────────────────────────────
+async function init() {
+  try {
+    const res = await fetch('/metrics');
+    const data = await res.json();
+    for (const d of data) ingestRecord(d);
+
+    if (data.length > 0) {
+      $('dot').className = 'dot live';
+      $('status-text').textContent = `Live · ep ${data[data.length-1].episode}`;
+    }
+  } catch(e) {
+    console.warn('Could not load historical metrics:', e);
+  }
+
+  // SSE stream for live updates
+  const evtSrc = new EventSource('/stream');
+  evtSrc.onmessage = e => {
+    try {
+      const d = JSON.parse(e.data);
+      ingestRecord(d);
+      $('dot').className = 'dot live';
+      $('status-text').textContent = `Live · ep ${d.episode}`;
+    } catch {}
+  };
+  evtSrc.onerror = () => {
+    $('dot').className = 'dot idle';
+    $('status-text').textContent = 'Disconnected';
+  };
+}
+
+init();
+</script>
+</body>
+</html>

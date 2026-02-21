@@ -1,0 +1,6 @@
+pettingzoo[butterfly]
+torch
+numpy
+fastapi
+uvicorn[standard]
+sse-starlette

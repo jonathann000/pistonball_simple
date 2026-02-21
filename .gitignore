@@ -1,0 +1,20 @@
+
+.venv/
+venv/
+
+# Training outputs
+checkpoints/
+metrics.jsonl
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Mac
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
