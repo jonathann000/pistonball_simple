@@ -3,6 +3,7 @@
 venv/
 
 # Training outputs
+old_checkpoints/
 checkpoints/
 metrics.jsonl
 

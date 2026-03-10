@@ -17,18 +17,19 @@ import numpy as np
 import torch
 
 from envs.pistonball import make_env
-from agents.ppo_agent import PPOPolicy, RolloutBuffer, ppo_update
+#from agents.ppo_agent import PPOPolicy, RolloutBuffer, ppo_update
+from agents.cnn_ppo_agent import PPOPolicy, RolloutBuffer, ppo_update
 
 # ── Hyperparameters ────────────────────────────────────────────────────────────
-EPISODES       = 500
+EPISODES       = 1000
 GAMMA          = 0.99
 LAM            = 0.95          # GAE lambda
 LR             = 3e-4
 CLIP_EPS       = 0.2
 VALUE_COEF     = 0.5
 ENTROPY_COEF   = 0.01
-N_EPOCHS       = 4
-BATCH_SIZE     = 256
+N_EPOCHS       = 6
+BATCH_SIZE     = 128
 HIDDEN         = 256
 LOG_EVERY      = 5             # episodes between console prints
 SAVE_EVERY     = 50            # episodes between checkpoint saves
@@ -37,7 +38,11 @@ CHECKPOINT_DIR = Path("checkpoints")
 
 # ── Setup ──────────────────────────────────────────────────────────────────────
 CHECKPOINT_DIR.mkdir(exist_ok=True)
-# METRICS_FILE.unlink(missing_ok=True)   # fresh run
+METRICS_FILE.unlink(missing_ok=True)   # fresh run
+
+# max gpu vroom
+device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+print(f"Using device: {device}")
 
 env = make_env(render=False)
 env.reset()
@@ -46,22 +51,26 @@ sample_agent = env.agents[0]
 obs_space    = env.observation_space(sample_agent)
 act_space    = env.action_space(sample_agent)
 
-obs_dim = math.prod(obs_space.shape)
+# obs_dim = math.prod(obs_space.shape)
+obs_shape = (obs_space.shape[2], obs_space.shape[0], obs_space.shape[1])  # HWC → CHW
 act_dim = act_space.shape[0]
 
-print(f"Obs shape: {obs_space.shape}  →  flat dim: {obs_dim}")
+print(f"Obs shape: {obs_space.shape}  →  CNN input (CHW): {obs_shape}")
 print(f"Act dim:   {act_dim}")
 print(f"Agents:    {len(env.agents)}")
 
-policy    = PPOPolicy(obs_dim, act_dim, hidden=HIDDEN)
+# policy    = PPOPolicy(obs_dim, act_dim, hidden=HIDDEN)
+policy    = PPOPolicy(obs_shape, act_dim, hidden=HIDDEN).to(device) # for CNN
 optimizer = torch.optim.Adam(policy.parameters(), lr=LR, eps=1e-5)
 
+start_episode = 1
 latest = sorted(Path("checkpoints").glob("policy_ep*.pt"))
 if latest:
     ckpt = torch.load(latest[-1], weights_only=False)
     policy.load_state_dict(ckpt["model"])
     optimizer.load_state_dict(ckpt["optim"])
-    print(f"Resumed from {latest[-1]}")
+    start_episode = ckpt["episode"] + 1
+    print(f"Resumed from {latest[-1]} (episode {ckpt['episode']})")
 
 # One buffer per agent (they share weights but collect independent trajectories)
 buffers: dict[str, RolloutBuffer] = {a: RolloutBuffer() for a in env.agents}
@@ -75,7 +84,7 @@ def write_metrics(record: dict):
 # ── Training loop ──────────────────────────────────────────────────────────────
 episode_rewards_history = []
 
-for episode in range(1, EPISODES + 1):
+for episode in range(start_episode, EPISODES + 1):
     env.reset()
     for buf in buffers.values():
         buf.clear()
@@ -111,13 +120,15 @@ for episode in range(1, EPISODES + 1):
             last_obs.pop(agent, None)
             continue
 
-        obs_t  = torch.tensor(obs.flatten(), dtype=torch.float32)
+        # obs_t  = torch.tensor(obs.flatten(), dtype=torch.float32)
+        obs_t = torch.tensor(obs, dtype=torch.float32).permute(2, 0, 1).to(device)  # HWC → CHW, for CNN
+
         with torch.no_grad():
             action, log_prob, value = policy.act(obs_t)
 
         # Rescale tanh output → action space bounds
-        lo = torch.tensor(act_space.low,  dtype=torch.float32)
-        hi = torch.tensor(act_space.high, dtype=torch.float32)
+        lo = torch.tensor(act_space.low,  dtype=torch.float32).to(device)
+        hi = torch.tensor(act_space.high, dtype=torch.float32).to(device)
         scaled = lo + (action + 1.0) * 0.5 * (hi - lo)
 
         # Store pre-tanh raw action for re-evaluation
@@ -128,7 +139,7 @@ for episode in range(1, EPISODES + 1):
         last_lp[agent]  = log_prob
         last_val[agent] = value
 
-        env.step(scaled.numpy())
+        env.step(scaled.cpu().numpy())
 
     # ── PPO update ──────────────────────────────────────────────────────────
     # Gather all agents' rollouts into one big batch
